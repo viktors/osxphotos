@@ -11,13 +11,11 @@ change these selectors or their behavior in a later OS update.
 
 ## Install and use
 
-Install the existing wheel to avoid downloading the repository's large test libraries:
+Install this fork rather than the upstream PyPI release:
 
 ```sh
-uv tool install --force 'https://github.com/viktors/osxphotos/releases/download/fork-697446825cc7896f72f0acedf89c8065ef027b81/osxphotos-0.78.2-py3-none-any.whl#sha256=83fa4a084430055c202d5e9bec9ff434c801bcc81a553c515ba8cc6abb17e84b'
+uv tool install --force 'git+https://github.com/viktors/osxphotos.git'
 ```
-
-Wheel builds are manual; this fork has no automatic wheel-release workflow.
 
 Create the destination Shared Album in Photos first. The API can create a local
 draft, but the tested cloud publication request requires an Apple-restricted
