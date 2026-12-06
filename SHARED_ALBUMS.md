@@ -11,21 +11,13 @@ change these selectors or their behavior in a later OS update.
 
 ## Install and use
 
-Install a validated wheel from this fork's [releases](https://github.com/viktors/osxphotos/releases),
-rather than a Git URL. The repository includes several gigabytes of test libraries;
-a Git installation caches a full checkout for each pinned revision.
-
-Each `fork-COMMIT` release contains a wheel, `SHA256SUMS`, and `fork-build.json`.
-The publishing scripts pin the wheel URL and its SHA-256, so installation never
-needs a repository checkout. For a standalone tool install, use:
+Install the existing wheel to avoid downloading the repository's large test libraries:
 
 ```sh
-uv tool install --force 'https://github.com/viktors/osxphotos/releases/download/fork-COMMIT/osxphotos-VERSION-py3-none-any.whl#sha256=SHA256'
+uv tool install --force 'https://github.com/viktors/osxphotos/releases/download/fork-697446825cc7896f72f0acedf89c8065ef027b81/osxphotos-0.78.2-py3-none-any.whl#sha256=83fa4a084430055c202d5e9bec9ff434c801bcc81a553c515ba8cc6abb17e84b'
 ```
 
-Substitute the release's commit, wheel version and published checksum. These
-builds run the focused Shared Album tests on macOS before publication and exclude
-test libraries. Published assets are not overwritten on workflow reruns.
+Wheel builds are manual; this fork has no automatic wheel-release workflow.
 
 Create the destination Shared Album in Photos first. The API can create a local
 draft, but the tested cloud publication request requires an Apple-restricted
