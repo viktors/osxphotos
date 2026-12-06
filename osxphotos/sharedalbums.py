@@ -27,6 +27,10 @@ class SharedAlbumError(RuntimeError):
     """The destination or PhotoKit transaction could not be used."""
 
 
+class SharedAlbumUnsupportedMediaError(SharedAlbumError):
+    """An original format was rejected without committing a new asset."""
+
+
 @dataclass(frozen=True)
 class SharedAlbum:
     """A validated, published modern Shared Album in the system library."""
@@ -186,13 +190,13 @@ class SharedAlbumUploader:
             return Photos.PHAssetResourceTypePhoto
         if is_video_file(source):
             if source.suffix.casefold() not in SHARED_VIDEO_EXTENSIONS:
-                raise SharedAlbumError(
+                raise SharedAlbumUnsupportedMediaError(
                     f"Unchanged {source.suffix} video imports are not supported by this Shared Album path: {source}. "
                     "Tested containers are MOV, MP4 and M4V. M2TS and WMV were rejected by Photos (3302). "
                     "No conversion is performed."
                 )
             return Photos.PHAssetResourceTypeVideo
-        raise SharedAlbumError(
+        raise SharedAlbumUnsupportedMediaError(
             f"A standalone image or video file is required: {source}"
         )
 
@@ -237,7 +241,13 @@ class SharedAlbumUploader:
                 errors.append(error)
 
         def complete(success, error):
-            result.append((bool(success), str(error) if error else None))
+            unsupported = bool(
+                error
+                and hasattr(error, "domain")
+                and error.domain() == "PHPhotosErrorDomain"
+                and error.code() == 3302
+            )
+            result.append((bool(success), str(error) if error else None, unsupported))
 
         self.library.performChanges_completionHandler_(changes, complete)
         try:
@@ -249,7 +259,11 @@ class SharedAlbumUploader:
                 f"{error}. Outcome is unknown; inspect Photos before retrying. "
                 f"Asset identifier: {asset_ids[0] if asset_ids else 'unavailable'}"
             ) from error
-        success, error = result[0]
+        success, error, unsupported = result[0]
+        if not success and unsupported and not errors:
+            raise SharedAlbumUnsupportedMediaError(
+                f"Photos rejected this unchanged original (3302): {source}. No conversion is performed."
+            )
         if errors or not success or not asset_ids:
             raise SharedAlbumError(
                 f"Shared Album import failed: {errors[0] if errors else error or 'no asset created'}. "

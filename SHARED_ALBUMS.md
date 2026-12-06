@@ -76,6 +76,12 @@ No remuxing, transcoding, or source modification is performed. Live Photo pairs,
 RAW/JPEG pairing, sidecars, and the regular `import` command's metadata processing
 are not implemented by this path.
 
+Python callers can catch `SharedAlbumUnsupportedMediaError` to skip an unsupported
+original and continue a batch. It covers unsupported file types and explicit
+failed PhotoKit transactions with `PHPhotosErrorDomain` code 3302. Authorization,
+I/O, other transaction errors, and indeterminate timeouts are not classified as
+unsupported media. The single-file CLI still reports unsupported input as an error.
+
 ## Python API
 
 Call from the main thread in a process with Photos permission:

@@ -205,6 +205,27 @@ def test_native_failure_is_not_reported_as_queued(backend):
     assert backend.transactions == 1
 
 
+def test_native_unsupported_format_has_distinct_exception(backend):
+    backend.success = False
+    backend.error = SimpleNamespace(
+        domain=lambda: "PHPhotosErrorDomain", code=lambda: 3302
+    )
+    with pytest.raises(shared.SharedAlbumUnsupportedMediaError, match="3302"):
+        shared.SharedAlbumUploader().import_media(ALBUM_UUID, backend.photo)
+    assert backend.transactions == 1
+
+
+@pytest.mark.parametrize(
+    "domain,code", [("PHPhotosErrorDomain", 3300), ("other", 3302)]
+)
+def test_other_native_errors_are_not_classified_as_unsupported(backend, domain, code):
+    backend.success = False
+    backend.error = SimpleNamespace(domain=lambda: domain, code=lambda: code)
+    with pytest.raises(shared.SharedAlbumError) as raised:
+        shared.SharedAlbumUploader().import_media(ALBUM_UUID, backend.photo)
+    assert not isinstance(raised.value, shared.SharedAlbumUnsupportedMediaError)
+
+
 def test_timeout_does_not_retry(backend):
     backend.callback = False
     with pytest.raises(
