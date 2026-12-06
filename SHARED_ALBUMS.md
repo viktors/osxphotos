@@ -1,7 +1,7 @@
 # Modern Shared Album imports (viktors fork)
 
 This fork adds `osxphotos shared-import` and the Python API
-`osxphotos.sharedalbums.SharedAlbumUploader` for uploading original still images
+`osxphotos.sharedalbums.SharedAlbumUploader` for uploading original still images and MOV/MP4/M4V videos
 to an **already-published modern Shared Album** on macOS 27 or later. The upload
 path uses PhotoKit only. It submits the original file without resizing or moving
 it, and leaves iCloud transfer to Photos' background service.
@@ -42,7 +42,7 @@ osxphotos shared-import --album ALBUM_UUID --json /path/to/original.jpg
 ```
 
 The UUID may also include Photos' `/L0/260` local-identifier suffix. Drafts,
-legacy Shared Albums, missing destinations, and non-image files are rejected.
+legacy Shared Albums, missing destinations, and non-media files are rejected.
 
 The hosting application (usually Terminal) needs Photos read/write permission.
 The first invocation requests it if access is undecided. If access is denied,
@@ -65,9 +65,16 @@ transaction waits, not cloud sync. After a transaction timeout, the outcome is
 unknown and Photos may still finish the import. Inspect the reported asset
 identifier in Photos before retrying.
 
-This command accepts one standalone image per invocation. Videos, Live Photo
-pairs, RAW/JPEG pairing, sidecars, and the regular `import` command's metadata
-processing are not implemented by this path.
+This command accepts one standalone image or video per invocation. JPEG XL
+(`.jxl`, case-insensitively) uses the photo-resource path. MOV, MP4 and M4V use
+the original video-resource path. Container support does not guarantee every
+codec inside that container is importable.
+
+Unchanged M2TS and WMV resources were rejected by Photos with error 3302 on
+macOS 27.2.1, so this version rejects those containers before creating an asset.
+No remuxing, transcoding, or source modification is performed. Live Photo pairs,
+RAW/JPEG pairing, sidecars, and the regular `import` command's metadata processing
+are not implemented by this path.
 
 ## Python API
 
@@ -77,8 +84,8 @@ Call from the main thread in a process with Photos permission:
 from osxphotos.sharedalbums import SharedAlbumUploader
 
 uploader = SharedAlbumUploader(timeout=120)
-destination = uploader.import_photo("ALBUM_UUID", "/path/to/original.jpg", dry_run=True)
-result = uploader.import_photo(destination.local_identifier, "/path/to/original.jpg")
+destination = uploader.import_media("ALBUM_UUID", "/path/to/original.jpg", dry_run=True)
+result = uploader.import_media(destination.local_identifier, "/path/to/original.jpg")
 print(result.asset_identifier)  # Queued for background sync.
 ```
 
@@ -87,7 +94,7 @@ state on its managed-object-context queue. It cannot rely on the public
 collection subtype: modern albums can appear as legacy subtype 101 to clients
 without Apple's collection-share entitlement. It then creates a
 `PHAssetCreationRequest`, associates it with the destination through the private
-`setCollectionShare:` selector, and adds the original as a photo resource.
+`setCollectionShare:` selector, and adds the original as a photo or video resource.
 It does not write to the Photos SQLite database or call the restricted cloud
 publication service.
 
@@ -114,3 +121,8 @@ device. No participants were invited and no photos or albums were deleted.
 
 Live tests require an explicitly selected destination and are not run by pytest,
 so running the focused suite cannot modify a user's library.
+
+Additional live format tests accepted a 10,109 × 4,542 JPEG XL original and
+128 × 96 H.264 samples in MOV, MP4 and M4V containers. All four reached synced
+cloud state. M2TS and WMV samples failed unchanged-original imports (3302); no
+conversion is included. Only the authorized test album was used.

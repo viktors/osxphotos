@@ -70,6 +70,7 @@ def backend(monkeypatch, tmp_path):
         PHAuthorizationStatusNotDetermined=0,
         PHAuthorizationStatusAuthorized=3,
         PHAssetResourceTypePhoto=1,
+        PHAssetResourceTypeVideo=2,
         PHPhotoLibrary=SimpleNamespace(
             sharedPhotoLibrary=lambda: library,
             authorizationStatusForAccessLevel_=lambda level: state.authorized,
@@ -98,7 +99,18 @@ def backend(monkeypatch, tmp_path):
         ),
     )
     monkeypatch.setattr(shared.platform, "mac_ver", lambda: ("27.2.1", "", ""))
-    monkeypatch.setattr(shared, "is_image_file", lambda path: path.suffix == ".jpg")
+    monkeypatch.setattr(
+        shared,
+        "is_image_file",
+        lambda path: path.suffix.casefold() in {".jpg", ".jxl", ".avif"},
+    )
+    monkeypatch.setattr(
+        shared,
+        "is_video_file",
+        lambda path: (
+            path.suffix.casefold() in {".mov", ".mp4", ".m4v", ".m2ts", ".wmv"}
+        ),
+    )
     return state
 
 
@@ -113,17 +125,17 @@ def backend(monkeypatch, tmp_path):
 def test_rejects_unsuitable_destination(backend, kind, published, message):
     backend.kind, backend.published = kind, published
     with pytest.raises(shared.SharedAlbumError, match=message):
-        shared.SharedAlbumUploader().import_photo(ALBUM_UUID, backend.photo)
+        shared.SharedAlbumUploader().import_media(ALBUM_UUID, backend.photo)
     assert backend.transactions == 0
 
 
 def test_requires_exact_destination(backend):
     uploader = shared.SharedAlbumUploader()
     with pytest.raises(shared.SharedAlbumError, match="UUID"):
-        uploader.import_photo("Test album", backend.photo)
+        uploader.import_media("Test album", backend.photo)
     backend.found = False
     with pytest.raises(shared.SharedAlbumError, match="not found"):
-        uploader.import_photo(ALBUM_UUID, backend.photo)
+        uploader.import_media(ALBUM_UUID, backend.photo)
     assert backend.transactions == 0
 
 
@@ -161,7 +173,7 @@ def test_older_macos_rejected_before_authorization(backend, monkeypatch):
 
 
 def test_dry_run_does_not_create_asset(backend):
-    result = shared.SharedAlbumUploader().import_photo(
+    result = shared.SharedAlbumUploader().import_media(
         ALBUM_UUID, backend.photo, dry_run=True
     )
     assert result == shared.SharedAlbum(ALBUM_ID, "Test album")
@@ -170,7 +182,7 @@ def test_dry_run_does_not_create_asset(backend):
 
 
 def test_submits_original_to_explicit_share(backend):
-    result = shared.SharedAlbumUploader().import_photo(ALBUM_UUID, backend.photo)
+    result = shared.SharedAlbumUploader().import_media(ALBUM_UUID, backend.photo)
     assert result.asset_identifier == ASSET_ID
     assert result.album.local_identifier == ALBUM_ID
     assert backend.transactions == 1
@@ -198,7 +210,7 @@ def test_timeout_does_not_retry(backend):
     with pytest.raises(
         shared.SharedAlbumError, match=f"Outcome is unknown.*{ASSET_ID}"
     ):
-        shared.SharedAlbumUploader(timeout=0.01).import_photo(ALBUM_UUID, backend.photo)
+        shared.SharedAlbumUploader(timeout=0.01).import_media(ALBUM_UUID, backend.photo)
     assert backend.transactions == 1
 
 
@@ -208,11 +220,11 @@ def test_invalid_timeout(backend, timeout):
         shared.SharedAlbumUploader(timeout)
 
 
-def test_non_image_rejected_before_mutation(backend, tmp_path):
-    video = tmp_path / "movie.mov"
+def test_non_media_rejected_before_mutation(backend, tmp_path):
+    video = tmp_path / "sidecar.xmp"
     video.write_bytes(b"video")
-    with pytest.raises(shared.SharedAlbumError, match="standalone image"):
-        shared.SharedAlbumUploader().import_photo(ALBUM_UUID, video)
+    with pytest.raises(shared.SharedAlbumError, match="standalone image or video"):
+        shared.SharedAlbumUploader().import_media(ALBUM_UUID, video)
     assert backend.transactions == 0
 
 
@@ -231,3 +243,34 @@ def test_cli_json_distinguishes_dry_run_and_queued(backend):
     assert queued.exit_code == 0, queued.output
     assert json.loads(queued.output)["status"] == "queued"
     assert json.loads(queued.output)["asset_identifier"] == ASSET_ID
+
+
+@pytest.mark.parametrize("extension", [".mov", ".MOV", ".mp4", ".MP4", ".m4v", ".M4V"])
+def test_videos_use_original_video_resource(backend, extension, tmp_path):
+    path = tmp_path / f"video{extension}"
+    path.write_bytes(b"video original")
+    result = shared.SharedAlbumUploader().import_media(ALBUM_UUID, path)
+    assert result.asset_identifier == ASSET_ID
+    assert backend.resources[0][0] == 2
+    assert backend.resources[0][1].path() == str(path)
+    assert backend.resources[0][2] is None
+    assert path.read_bytes() == b"video original"
+
+
+@pytest.mark.parametrize("extension", [".jxl", ".JXL", ".avif", ".AVIF"])
+def test_modern_image_formats_use_photo_resource(backend, extension, tmp_path):
+    path = tmp_path / f"image{extension}"
+    path.write_bytes(b"image original")
+    shared.SharedAlbumUploader().import_media(ALBUM_UUID, path)
+    assert backend.resources[0][0] == 1
+
+
+@pytest.mark.parametrize("extension", [".wmv", ".WMV", ".m2ts", ".M2TS"])
+def test_unsupported_original_video_is_rejected_before_mutation(
+    backend, extension, tmp_path
+):
+    path = tmp_path / f"video{extension}"
+    path.write_bytes(b"original")
+    with pytest.raises(shared.SharedAlbumError, match="No conversion"):
+        shared.SharedAlbumUploader().import_media(ALBUM_UUID, path, dry_run=True)
+    assert backend.transactions == 0

@@ -18,7 +18,9 @@ import Foundation
 import objc
 import Photos
 
-from .image_file_utils import is_image_file
+from .image_file_utils import is_image_file, is_video_file
+
+SHARED_VIDEO_EXTENSIONS = frozenset({".mov", ".mp4", ".m4v"})
 
 
 class SharedAlbumError(RuntimeError):
@@ -53,7 +55,7 @@ def _wait(done, timeout: float, description: str):
 
 
 class SharedAlbumUploader:
-    """Upload a standalone original image to an already-published Shared Album.
+    """Upload an original image or video to an already-published Shared Album.
 
     Call from the main thread. The process must have Photos read/write access to
     the system library. An import creates a new asset on every invocation; this
@@ -169,7 +171,32 @@ class SharedAlbumUploader:
             )
         return SharedAlbum(str(collection.localIdentifier()), title)
 
-    def import_photo(
+    def validate_media(self, source: str | Path) -> int:
+        """Validate file selection without creating an asset; return resource type.
+
+        Container support does not guarantee support for every embedded codec.
+        M2TS and WMV failed live unchanged-original imports on macOS 27.2.1.
+        """
+        source = Path(source).expanduser().resolve(strict=True)
+        if not source.is_file():
+            raise SharedAlbumError(
+                f"A standalone image or video file is required: {source}"
+            )
+        if is_image_file(source):
+            return Photos.PHAssetResourceTypePhoto
+        if is_video_file(source):
+            if source.suffix.casefold() not in SHARED_VIDEO_EXTENSIONS:
+                raise SharedAlbumError(
+                    f"Unchanged {source.suffix} video imports are not supported by this Shared Album path: {source}. "
+                    "Tested containers are MOV, MP4 and M4V. M2TS and WMV were rejected by Photos (3302). "
+                    "No conversion is performed."
+                )
+            return Photos.PHAssetResourceTypeVideo
+        raise SharedAlbumError(
+            f"A standalone image or video file is required: {source}"
+        )
+
+    def import_media(
         self, identifier: str, source: str | Path, *, dry_run: bool = False
     ) -> SharedAlbumImport | SharedAlbum:
         """Submit an original without resizing or moving the source file.
@@ -179,8 +206,7 @@ class SharedAlbumUploader:
         automatically, because the transaction can still complete afterwards.
         """
         source = Path(source).expanduser().resolve(strict=True)
-        if not source.is_file() or not is_image_file(source):
-            raise SharedAlbumError(f"A standalone image file is required: {source}")
+        resource_type = self.validate_media(source)
         album = self.album(identifier)
         if dry_run:
             return album
@@ -200,7 +226,7 @@ class SharedAlbumUploader:
                 request = Photos.PHAssetCreationRequest.creationRequestForAsset()
                 request.setCollectionShare_(collection)
                 request.addResourceWithType_fileURL_options_(
-                    Photos.PHAssetResourceTypePhoto,
+                    resource_type,
                     Foundation.NSURL.fileURLWithPath_(str(source)),
                     None,
                 )
@@ -230,3 +256,6 @@ class SharedAlbumUploader:
                 "Inspect Photos before retrying."
             )
         return SharedAlbumImport(album, asset_ids[0], str(source))
+
+    # Preserve the API exposed by the first version of this fork.
+    import_photo = import_media

@@ -10,7 +10,7 @@ from osxphotos.sharedalbums import SharedAlbumError, SharedAlbumUploader
 
 
 @click.command(name="shared-import")
-@click.argument("photo", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("media", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option(
     "--album",
     required=True,
@@ -30,19 +30,20 @@ from osxphotos.sharedalbums import SharedAlbumError, SharedAlbumUploader
     show_default=True,
     help="Seconds to wait for each PhotoKit operation, not cloud sync.",
 )
-def shared_import(photo, album, dry_run, json_output, timeout):
-    """Queue an original PHOTO for a published macOS 27 Shared Album.
+def shared_import(media, album, dry_run, json_output, timeout):
+    """Queue original MEDIA for a published macOS 27 Shared Album.
 
     Uses private PhotoKit APIs and requires Photos read/write permission. Create
     the destination album in Photos first. Originals are submitted without
     resizing; Photos handles the background iCloud upload.
 
     Each invocation creates a new asset, including repeated imports of the same
-    file. Live Photo pairs, videos, sidecars, and album creation are unsupported.
+    file. Still images (including JPEG XL) and MOV/MP4/M4V videos are supported.
+    M2TS/WMV originals, Live Photo pairs, sidecars, and album creation are unsupported.
     """
     try:
-        result = SharedAlbumUploader(timeout).import_photo(
-            album, photo, dry_run=dry_run
+        result = SharedAlbumUploader(timeout).import_media(
+            album, media, dry_run=dry_run
         )
     except (SharedAlbumError, OSError, ValueError) as error:
         raise click.ClickException(str(error)) from error
