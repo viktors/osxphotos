@@ -1,0 +1,116 @@
+# Modern Shared Album imports (viktors fork)
+
+This fork adds `osxphotos shared-import` and the Python API
+`osxphotos.sharedalbums.SharedAlbumUploader` for uploading original still images
+to an **already-published modern Shared Album** on macOS 27 or later. The upload
+path uses PhotoKit only. It submits the original file without resizing or moving
+it, and leaves iCloud transfer to Photos' background service.
+
+The implementation uses private Apple APIs, tested on macOS 27.2.1. Apple may
+change these selectors or their behavior in a later OS update.
+
+## Install and use
+
+Install this fork rather than the upstream PyPI release:
+
+```sh
+uv tool install --force 'git+https://github.com/viktors/osxphotos.git'
+```
+
+Create the destination Shared Album in Photos first. The API can create a local
+draft, but the tested cloud publication request requires an Apple-restricted
+entitlement. This command does not create or publish albums, invite participants,
+or change sharing settings.
+
+Find the UUID of your destination using the existing Python database API:
+
+```python
+import osxphotos
+
+db = osxphotos.PhotosDB()
+for album in db.album_info_shared:
+    print(album.uuid, album.title)
+```
+
+Use the UUID for an album in the active **system Photos library**. Album names
+are intentionally not accepted, because names need not be unique. Check the
+resolved destination before importing:
+
+```sh
+osxphotos shared-import --album ALBUM_UUID --dry-run /path/to/original.jpg
+osxphotos shared-import --album ALBUM_UUID --json /path/to/original.jpg
+```
+
+The UUID may also include Photos' `/L0/260` local-identifier suffix. Drafts,
+legacy Shared Albums, missing destinations, and non-image files are rejected.
+
+The hosting application (usually Terminal) needs Photos read/write permission.
+The first invocation requests it if access is undecided. If access is denied,
+enable it in System Settings > Privacy & Security > Photos. A hardened host may
+also need the ordinary Photos library entitlement and usage description; the
+command does not grant itself permissions. No Accessibility permission is used.
+
+## Results and retries
+
+`--json` returns `status`, the resolved album, the new asset identifier, and the
+source path. `status: "queued"` means the PhotoKit transaction committed locally;
+it does **not** mean iCloud has finished transferring the asset. Offline imports
+can remain queued until Photos can sync. `--dry-run` returns `status: "dry-run"`
+and the resolved destination without creating an asset.
+
+Every import creates a new asset, including repeated imports of the same file.
+There is no duplicate detection or automatic retry. `--timeout` (default 120
+seconds per operation) bounds authorization, destination lookup, and local
+transaction waits, not cloud sync. After a transaction timeout, the outcome is
+unknown and Photos may still finish the import. Inspect the reported asset
+identifier in Photos before retrying.
+
+This command accepts one standalone image per invocation. Videos, Live Photo
+pairs, RAW/JPEG pairing, sidecars, and the regular `import` command's metadata
+processing are not implemented by this path.
+
+## Python API
+
+Call from the main thread in a process with Photos permission:
+
+```python
+from osxphotos.sharedalbums import SharedAlbumUploader
+
+uploader = SharedAlbumUploader(timeout=120)
+destination = uploader.import_photo("ALBUM_UUID", "/path/to/original.jpg", dry_run=True)
+result = uploader.import_photo(destination.local_identifier, "/path/to/original.jpg")
+print(result.asset_identifier)  # Queued for background sync.
+```
+
+The implementation validates the native collection share's kind and publication
+state on its managed-object-context queue. It cannot rely on the public
+collection subtype: modern albums can appear as legacy subtype 101 to clients
+without Apple's collection-share entitlement. It then creates a
+`PHAssetCreationRequest`, associates it with the destination through the private
+`setCollectionShare:` selector, and adds the original as a photo resource.
+It does not write to the Photos SQLite database or call the restricted cloud
+publication service.
+
+## Validation
+
+Focused boundary tests cover destination validation, denied authorization, dry
+runs, original-resource submission, transaction failures, timeout handling,
+invalid inputs, and CLI JSON results:
+
+```sh
+python -m pytest tests/test_sharedalbums.py -q
+ruff check osxphotos/sharedalbums.py osxphotos/cli/shared_import.py osxphotos/cli/cli.py tests/test_sharedalbums.py
+```
+
+A live CLI import was verified on macOS 27.2.1 using an owner-only test album.
+The source was Hannes Röst's [Fronalpstock photograph](https://commons.wikimedia.org/wiki/File:Fronalpstock_big.jpg)
+(CC BY-SA 3.0): 10,109 × 4,542 pixels, 14,679,474 bytes, SHA-256
+`24eb29eccdf0af691b406d1a3d22c0ef5d761cc454d8a917848c33958f6fc857`.
+The new asset reached Photos' synced cloud state, and its original resource
+exported byte-identically. Cloud service logs confirmed the new record was
+uploaded; this repeat import reused the original resource uploaded in the
+earlier capability test. This is not an independent download from another
+device. No participants were invited and no photos or albums were deleted.
+
+Live tests require an explicitly selected destination and are not run by pytest,
+so running the focused suite cannot modify a user's library.

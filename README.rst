@@ -13,6 +13,10 @@ as well as a very flexible command line interface (CLI) app for exporting photos
 You can query the Photos library database -- for example, file name, file path, and metadata such as keywords/tags, persons/faces, albums, etc.
 You can also easily export both the original and edited photos.
 
+This fork also adds ``shared-import`` for API-only original image uploads into
+published macOS 27 Shared Albums. See `Modern Shared Album imports
+<SHARED_ALBUMS.md>`_ for setup, usage, and limitations.
+
 Supported operating systems
 ---------------------------
 

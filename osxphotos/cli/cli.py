@@ -50,6 +50,7 @@ if is_macos:
     from .import_cli import import_main
     from .photo_inspect import photo_inspect
     from .push_exif import push_exif
+    from .shared_import import shared_import
     from .show_command import show
     from .sync import sync
     from .timewarp import timewarp
@@ -186,6 +187,7 @@ if is_macos:
         import_main,
         photo_inspect,
         push_exif,
+        shared_import,
         show,
         sync,
         timewarp,
