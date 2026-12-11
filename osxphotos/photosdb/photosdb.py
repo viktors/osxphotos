@@ -454,7 +454,12 @@ class PhotosDB:
 
         # If Photos >= 5, actual data isn't in photos.db but in Photos.sqlite
         if int(self._db_version) > int(_PHOTOS_4_VERSION):
-            verbose(f"Processing database {self._filepath(self._dbfile_actual)}")
+            # only announce the file if it is a different file from the one announced above
+            # for the version check; when the caller passed the Photos.sqlite path directly
+            # and no photos.db exists beside it, both are the same file and the message
+            # would otherwise be printed twice (#2001)
+            if self._dbfile_actual != self._dbfile:
+                verbose(f"Processing database {self._filepath(self._dbfile_actual)}")
             # if database is exclusively locked, make a copy of it and use the copy
             if sqlite_db_is_locked(self._dbfile_actual):
                 verbose("Database locked, creating temporary copy.")
@@ -2408,7 +2413,6 @@ class PhotosDB:
                 info["type"] = None
 
             info["UTI"] = row[18]
-            info["UTI_original"] = None  # filled in later
 
             # handle burst photos
             # if burst photo, determine whether or not it's a selected burst photo
@@ -2656,7 +2660,7 @@ class PhotosDB:
                 ZINTERNALRESOURCE.ZREMOTEAVAILABILITY,
                 ZINTERNALRESOURCE.ZDATASTORESUBTYPE,
                 {uti_original_column},
-                null
+                CASE WHEN ZINTERNALRESOURCE.ZVERSION = 0 THEN ZINTERNALRESOURCE.ZRESOURCETYPE END
                 FROM {asset_table}
                 JOIN ZADDITIONALASSETATTRIBUTES ON ZADDITIONALASSETATTRIBUTES.ZASSET = {asset_table}.Z_PK
                 JOIN ZINTERNALRESOURCE ON ZINTERNALRESOURCE.ZASSET = ZADDITIONALASSETATTRIBUTES.ZASSET
@@ -2682,8 +2686,8 @@ class PhotosDB:
         # 1 ZINTERNALRESOURCE.ZLOCALAVAILABILITY,
         # 2 ZINTERNALRESOURCE.ZREMOTEAVAILABILITY,
         # 3 ZINTERNALRESOURCE.ZDATASTORESUBTYPE,
-        # 4 ZINTERNALRESOURCE.ZUNIFORMTYPEIDENTIFIER,
-        # 5 ZUNIFORMTYPEIDENTIFIER.ZIDENTIFIER
+        # 4 resource UTI (compact representation on Photos 7+)
+        # 5 full UTI on Photos 5/6, or the version-0 resource type on Photos 7+
 
         for row in c:
             uuid = row[0]
@@ -2691,7 +2695,14 @@ class PhotosDB:
                 self._dbphotos[uuid]["localAvailability"] = row[1]
                 self._dbphotos[uuid]["remoteAvailability"] = row[2]
                 if row[3] == 1:
-                    self._dbphotos[uuid]["UTI_original"] = row[5]
+                    info = self._dbphotos[uuid]
+                    if photos_ver < 7:
+                        info["UTI_original"] = row[5]
+                    elif row[5] == 0:
+                        info["UTI_original"] = uti_for_compact_uti(row[4])
+                    elif row[5] == 1:
+                        # Prefer the still original when both still and video are present.
+                        info.setdefault("UTI_original", uti_for_compact_uti(row[4]))
 
                 if row[1] != 1:
                     self._dbphotos[uuid]["isMissing"] = 1
